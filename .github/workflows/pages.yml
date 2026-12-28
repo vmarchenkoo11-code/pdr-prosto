@@ -1,0 +1,40 @@
+name: Site
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+jobs:
+  site:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+    steps:
+      - uses: actions/checkout@v4
+      - name: Make site
+        run: |
+          unzip -q ./*.zip -d src
+          mkdir site
+          cp src/PDR-prosto/ios/App/App/Assets.xcassets/AppIcon.appiconset/AppIcon-512@2x.png site/icon.png
+          python3 - <<'PY'
+          import hashlib, json
+          s = open('src/PDR-prosto/www/index.html', encoding='utf-8').read()
+          head = '<link rel="manifest" href="manifest.json"><link rel="apple-touch-icon" href="icon.png"><link rel="icon" href="icon.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="ПДР просто"><meta name="theme-color" content="#0a57a8"><style>'
+          s = s.replace('<style>', head, 1)
+          s = s.replace('</body></html>', '<script>navigator.serviceWorker?.register("sw.js")</script></body></html>')
+          open('site/index.html', 'w', encoding='utf-8').write(s)
+          m = dict(name='ПДР просто', short_name='ПДР просто', lang='uk', start_url='./', scope='./', display='standalone', background_color='#0a57a8', theme_color='#0a57a8', icons=[dict(src='icon.png', sizes='1024x1024', type='image/png')])
+          open('site/manifest.json', 'w', encoding='utf-8').write(json.dumps(m, ensure_ascii=False))
+          v = hashlib.md5(s.encode()).hexdigest()[:8]
+          sw = """const C='pdr-VER';
+          addEventListener('install',e=>e.waitUntil(caches.open(C).then(c=>c.addAll(['./','icon.png','manifest.json'])).then(()=>skipWaiting())));
+          addEventListener('activate',e=>e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x!==C).map(x=>caches.delete(x)))).then(()=>clients.claim())));
+          addEventListener('fetch',e=>{if(e.request.method==='GET')e.respondWith(caches.match(e.request,{ignoreSearch:true}).then(r=>r||fetch(e.request)))});"""
+          open('site/sw.js', 'w').write(sw.replace('VER', v))
+          PY
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - uses: actions/deploy-pages@v4
